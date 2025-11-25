@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Jogo de Nave - Meteoro</title>
+  <script src="animacao.js"></script>
+  <script src="teclado.js"></script>
+  <script src="colisor.js"></script>
+  <script src="fundo.js"></script>
+  <script src="nave.js"></script>
+  <script src="meteoro.js"></script>
+  <script src="tiro.js"></script>
+  <script src="spritesheet.js"></script>
+  <script src="explosao.js"></script>
+  <script src="painel.js"></script>
+  <script src="vidaestra.js"></script>
+  <script src="telafundo.js"></script>
+  <style>
+
+      body {
+    margin: 0;
+    background: radial-gradient(circle at 50% 20%, #0b0f3a 0%, #000010 80%, #000000 100%);
+    overflow: hidden;
+    color: white;
+    font-family: 'Press Start 2P', monospace;
+  }
+
+  canvas {
+    display: block;
+    margin: 0 auto;
+    background: transparent;
+  }
+
+  /* Painel fixo com instruções */
+  .instrucoes {
+    position: fixed;
+    top: 250px;
+    left: 20px;
+    background: rgba(0, 0, 0, 0.5);
+    border: 1px solid #00ffff;
+    border-radius: 8px;
+    padding: 12px 16px;
+    color: #00ffff;
+    font-size: 14px;
+    text-shadow: 0 0 5px #00ffff;
+  }
+
+  .instrucoes h2 {
+    font-size: 16px;
+    margin: 0 0 6px 0;
+    text-align: center;
+  }
+
+  .instrucoes  p {
+    margin: 4px 0;
+  }
+
+
+
+    #link_jogar {
+      display: none;
+      color: yellow;
+      background: url(botao-jogar.png);
+      font-size: 20px;
+      font-family: sans-serif;
+      text-decoration: none;
+      text-shadow: 2px 2px 5px black;
+      position: absolute;
+      left: 680px;
+      top: 330px;
+      width: 52px;
+      height: 26px;
+      padding: 23px 10px;
+    }
+    #postar_pontuacao {
+      display: none;
+      color: yellow;
+      position: absolute;
+      left: 180px;
+      top: 410px;
+    }
+  </style>
+</head>
+
+  <div class="instrucoes">
+  <h2>🎮 Controles</h2>
+  <p>← → ↑ ↓ — mover nave</p>
+  <p>ESPAÇO — atirar</p>
+  <p>ESC — pausar</p>
+</div>
+
+<body>
+  <canvas id="canvas_animacao" width="500" height="750"></canvas>
+  <a id="link_jogar" href="javascript: iniciarJogo()">Jogar</a>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+
+  <a style=""   id="postar_pontuacao" href="javascript: postarPontuacao()"></a>
+
+  <script>
+    var canvas = document.getElementById('canvas_animacao');
+    var context = canvas.getContext('2d');
+
+    var imagens, animacao, teclado, colisor, nave, criadorInimigos;
+    var tempoInicio = null;
+    var tempoAtual = 0;
+    var recorde = localStorage.getItem("recordeTempo") || 0;
+    var totalImagens = 0, carregadas = 0;
+    var musicaAcao;
+
+    carregarImagens();
+    carregarMusicas();
+
+    function carregarImagens() {
+      imagens = {
+        espaco: 'imgespaco.jpg',
+        estrelas: 'fundo-estrelas.png',
+        nuvens: 'fundo-nuvens.png',
+        nave: 'navee.png',
+        ovni: 'meteoro2.png',
+        explosao: 'explo.png',
+        vida:'fuel.png'
+      };
+
+      for (var i in imagens) {
+        var img = new Image();
+        img.src = '' + imagens[i];
+        img.onload = carregando;
+        totalImagens++;
+        imagens[i] = img;
+      }
+    }
+
+    function carregando() {
+      context.save();
+      context.drawImage(imagens.espaco, 0, 0, canvas.width, canvas.height);
+      context.fillStyle = 'white';
+      context.strokeStyle = 'black';
+      context.font = '50px sans-serif';
+      context.fillText("Carregando...", 100, 200);
+      context.strokeText("Carregando...", 100, 200);
+
+      carregadas++;
+      var tamanho = (carregadas / totalImagens) * 300;
+      context.fillStyle = 'blue';
+      context.fillRect(100, 250, tamanho, 50);
+      context.restore();
+
+      if (carregadas == totalImagens) {
+        iniciarObjetos();
+        mostrarLinkJogar();
+      }
+    }
+
+    function iniciarObjetos() {
+      animacao = new Animacao(context);
+      teclado = new Teclado(document);
+      colisor = new Colisor();
+      espaco = new Fundo(context, imagens.espaco);
+      estrelas = new Fundo(context, imagens.estrelas);
+      nuvens = new Fundo(context, imagens.nuvens);
+      nave = new Nave(context, teclado, imagens.nave, imagens.explosao);
+      painel = new Painel(context, nave);
+
+      animacao.novoSprite(espaco);
+      animacao.novoSprite(estrelas);
+      animacao.novoSprite(nuvens);
+      animacao.novoSprite(painel);
+      animacao.novoSprite(nave);
+
+      colisor.novoSprite(nave);
+      animacao.novoProcessamento(colisor);
+      configuracoesIniciais();
+    }
+
+    function configuracoesIniciais() {
+      espaco.velocidade = 60;
+      estrelas.velocidade = 150;
+      nuvens.velocidade = 500;
+      nave.posicionar();
+      nave.velocidade = 300;
+      criacaoInimigos();
+       criacaoVidas();
+      nave.acabaramVidas = function() {
+        animacao.desligar();
+        gameOver();
+        
+
+      };
+    }
+
+    function criacaoInimigos() {
+      criadorInimigos = {
+        ultimoMeteoro: new Date().getTime(),
+        processar: function() {
+          var agora = new Date().getTime();
+          var decorrido = agora - this.ultimoMeteoro;
+          if (decorrido > 200) {
+            novoMeteoro();
+            this.ultimoMeteoro = agora;
+          }
+        }
+      };
+      animacao.novoProcessamento(criadorInimigos);
+    }
+
+    function criacaoVidas() {
+  criadorVidas = {
+    ultimaVida: new Date().getTime(),
+    processar: function() {
+      var agora = new Date().getTime();
+      var decorrido = agora - this.ultimaVida;
+
+      // Cria uma vida a cada 10 segundos
+      if (decorrido > 10000) {
+        novaVida();
+        this.ultimaVida = agora;
+      }
+    }
+  };
+
+  animacao.novoProcessamento(criadorVidas);
+}
+
+function novaVida() {
+  var imgVida = imagens.vida;
+  var vida = new VidaExtra(context, imgVida);
+
+  // Posição aleatória
+  vida.x = Math.random() * (canvas.width - imgVida.width);
+  vida.y = -imgVida.height;
+
+  animacao.novoSprite(vida);
+  colisor.novoSprite(vida);
+}
+
+    function novoMeteoro() {
+  var imgMeteoro = imagens.ovni;
+  var meteoro = new Meteoro(context, imgMeteoro, imagens.explosao);
+
+  // Velocidade aleatória (geralmente entre 200 e 500)
+  meteoro.velocidade = 400 + Math.random() * 300;
+
+  // Define uma posição inicial aleatória nas bordas da tela
+  var lado = Math.floor(Math.random() * 4); // 0=cima, 1=baixo, 2=esquerda, 3=direita
+
+  if (lado === 0) { // de cima para baixo
+    meteoro.x = Math.random() * (canvas.width - imgMeteoro.width);
+    meteoro.y = -imgMeteoro.height;
+  
+  } else if (lado === 2) { // da esquerda para direita
+    meteoro.x = -imgMeteoro.width;
+    meteoro.y = Math.random() * (canvas.height - imgMeteoro.height);
+  } else { // da direita para esquerda
+    meteoro.x = canvas.width + imgMeteoro.width;
+    meteoro.y = Math.random() * (canvas.height - imgMeteoro.height);
+    meteoro.velocidade *= -1; // inverte direção horizontal
+  }
+
+  // Movimento em direção aleatória (ângulo)
+  var angulo = Math.random() * 2 * Math.PI;
+  meteoro.vx = Math.cos(angulo) * meteoro.velocidade;
+  meteoro.vy = Math.sin(angulo) * meteoro.velocidade;
+
+  // Atualizar movimento personalizado
+  meteoro.atualizar = function() {
+    this.x += this.vx * this.animacao.decorrido / 1000;
+    this.y += this.vy * this.animacao.decorrido / 1000;
+
+    // Remove o meteoro quando sai da tela
+    if (this.x < -this.imagem.width || this.x > this.context.canvas.width + this.imagem.width ||
+        this.y < -this.imagem.height || this.y > this.context.canvas.height + this.imagem.height) {
+      this.animacao.excluirSprite(this);
+      this.colisor.excluirSprite(this);
+    }
+  };
+
+  animacao.novoSprite(meteoro);
+  colisor.novoSprite(meteoro);
+}
+
+    function pausarJogo() {
+      if (animacao.ligado) {
+        animacao.desligar();
+        ativarTiro(false);
+        context.save();
+        context.fillStyle = 'white';
+        context.strokeStyle = 'black';
+        context.font = '50px sans-serif';
+        context.fillText("Pausado", 160, 200);
+        context.strokeText("Pausado", 160, 200);
+        context.restore();
+      } else {
+        criadorInimigos.ultimoMeteoro = new Date().getTime();
+        animacao.ligar();
+        ativarTiro(true);
+      }
+    }
+
+    function ativarTiro(ativar) {
+      if (ativar) {
+        teclado.disparou(ESPACO, function() {
+          nave.atirar();
+        });
+      } else teclado.disparou(ESPACO, null);
+    }
+
+    function carregarMusicas() {
+      musicaAcao = new Audio();
+      musicaAcao.src = 'musicastw.mp3';
+      musicaAcao.load();
+      musicaAcao.volume = 0.8;
+      musicaAcao.loop = true;
+    }
+
+    function mostrarLinkJogar() {
+      document.getElementById('link_jogar').style.display = 'block';
+    }
+
+    function iniciarJogo() {
+      tempoInicio = new Date().getTime();
+
+      criadorInimigos.ultimoMeteoro = new Date().getTime();
+      ativarTiro(true);
+      teclado.disparou(ENTER, pausarJogo);
+      document.getElementById('link_jogar').style.display = 'none';
+      document.getElementById('postar_pontuacao').style.display = 'none';
+      musicaAcao.play();
+      animacao.ligar();
+    }
+
+    function gameOver() {
+      ativarTiro(false);
+      teclado.disparou(ENTER, null);
+      musicaAcao.pause();
+      musicaAcao.currentTime = 0.0;
+      tempoInicio = null;
+
+
+
+      context.drawImage(imagens.espaco, 0, 0, canvas.width, canvas.height);
+      context.save();
+      context.fillStyle = 'white';
+      context.strokeStyle = 'black';
+      context.font = '70px sans-serif';
+      context.fillText("GAME OVER", 40, 200);
+      context.strokeText("GAME OVER", 40, 200);
+      context.restore();
+
+      mostrarLinkJogar();
+      nave.vidasExtras = 3;
+      nave.posicionar();
+      animacao.novoSprite(nave);
+      colisor.novoSprite(nave);
+
+      removerInimigos();
+      document.getElementById('postar_pontuacao').style.display = 'block';
+    }
+
+    function removerInimigos() {
+      for (var i in animacao.sprites) {
+        if (animacao.sprites[i] instanceof Meteoro)
+          animacao.excluirSprite(animacao.sprites[i]);
+      }
+    }
+  </script>
+</body>
+</html>
